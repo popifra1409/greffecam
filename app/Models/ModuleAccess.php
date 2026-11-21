@@ -57,6 +57,20 @@ class ModuleAccess extends Model
                 ],
                 'available' => true,
             ],
+            'comptabilite' => [
+                'name' => 'Comptabilité',
+                'description' => 'Registres comptables du tribunal : provisions, consignations, cautions, amendes et frais',
+                'icon' => 'heroicon-o-calculator',
+                'color' => 'purple',
+                'url' => '/comptabilite',
+                'features' => [
+                    'Tableau de bord par période',
+                    'Écritures de tous les registres',
+                    'Ventilation Trésor / Greffe des amendes',
+                    'Consultation en lecture seule',
+                ],
+                'available' => true,
+            ],
             'documents_judiciaires' => [
                 'name' => 'Documents Judiciaires',
                 'description' => 'Délivrance de documents : casiers, RCCM, certificats de nationalité',

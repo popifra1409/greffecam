@@ -37,7 +37,7 @@ class PortalPanelProvider extends PanelProvider
     {
         FilamentView::registerRenderHook(
             PanelsRenderHook::STYLES_AFTER,
-            fn (): ?Htmlable => filament()->getCurrentPanel()?->getId() === 'portal'
+            fn (): ?Htmlable => in_array(filament()->getCurrentPanel()?->getId(), ['portal', 'comptabilite'], true)
                 ? FilamentAsset::getTheme('app')?->getHtml()
                 : null,
         );

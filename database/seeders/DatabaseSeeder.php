@@ -26,6 +26,9 @@ class DatabaseSeeder extends Seeder
             NatureSequestreSeeder::class,
             StatutSequestreSeeder::class,
             MotifMouvementSeeder::class,
+
+            // ✅ Comptabilité — registres des comptes
+            CompteRegistreSeeder::class,
         ]);
 
         $this->command->info('✅ Seeding terminé avec succès !');

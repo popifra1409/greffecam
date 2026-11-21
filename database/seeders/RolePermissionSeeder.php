@@ -95,6 +95,9 @@ class RolePermissionSeeder extends Seeder
             'access_documents_judiciaires',
             'access_administration',
 
+            // Comptabilité : registres importés, consultation en lecture seule
+            'view_comptabilite',
+
             // Séquestres & Caution
             'view_sequestres',
             'create_sequestres',
@@ -179,6 +182,7 @@ class RolePermissionSeeder extends Seeder
             'manage_permissions',
             'access_decision_recours',
             'access_administration',
+            'view_comptabilite',
             'view_sequestres',
             'create_sequestres',
             'edit_sequestres',
@@ -225,6 +229,7 @@ class RolePermissionSeeder extends Seeder
             'view_colleges_juges',
             'manage_colleges_juges',
             'access_decision_recours',
+            'view_comptabilite',
         ]);
 
         // 4. GREFFIER
@@ -377,6 +382,7 @@ class RolePermissionSeeder extends Seeder
         $codesModulesConnus = collect([
             'decision_recours',
             'sequestre_caution',
+            'comptabilite',
             'documents_judiciaires',
         ])
             ->merge(ModuleAccess::query()->distinct()->pluck('module_code'))
@@ -405,6 +411,15 @@ class RolePermissionSeeder extends Seeder
             ['role_id' => $comptableSequestre->id, 'module_code' => 'sequestre_caution'],
             ['can_access' => true]
         );
+
+        // La carte « Comptabilité » du portail suit la permission de consultation :
+        // les rôles qui voient les écritures voient le module, et eux seuls.
+        foreach (Role::permission('view_comptabilite')->get() as $role) {
+            ModuleAccess::updateOrCreate(
+                ['role_id' => $role->id, 'module_code' => 'comptabilite'],
+                ['can_access' => true]
+            );
+        }
 
         $this->command->info('✅ Rôles, permissions et utilisateurs synchronisés avec succès !');
         $this->command->info('   (mode additif : aucune permission existante n\'a été écrasée)');

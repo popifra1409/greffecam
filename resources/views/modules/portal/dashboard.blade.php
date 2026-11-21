@@ -4,6 +4,7 @@
             'amber' => ['bg' => 'bg-amber-50 dark:bg-amber-900/20', 'bgIcon' => 'bg-amber-100 dark:bg-amber-900/40', 'text' => 'text-amber-600 dark:text-amber-400', 'border' => 'hover:border-amber-400 dark:hover:border-amber-500', 'accent' => 'bg-amber-500', 'btn' => 'bg-amber-600 hover:bg-amber-700'],
             'green' => ['bg' => 'bg-green-50 dark:bg-green-900/20', 'bgIcon' => 'bg-green-100 dark:bg-green-900/40', 'text' => 'text-green-600 dark:text-green-400', 'border' => 'hover:border-green-400 dark:hover:border-green-500', 'accent' => 'bg-green-500', 'btn' => 'bg-green-600 hover:bg-green-700'],
             'blue' => ['bg' => 'bg-blue-50 dark:bg-blue-900/20', 'bgIcon' => 'bg-blue-100 dark:bg-blue-900/40', 'text' => 'text-blue-600 dark:text-blue-400', 'border' => 'hover:border-blue-400 dark:hover:border-blue-500', 'accent' => 'bg-blue-500', 'btn' => 'bg-blue-600 hover:bg-blue-700'],
+            'purple' => ['bg' => 'bg-purple-50 dark:bg-purple-900/20', 'bgIcon' => 'bg-purple-100 dark:bg-purple-900/40', 'text' => 'text-purple-600 dark:text-purple-400', 'border' => 'hover:border-purple-400 dark:hover:border-purple-500', 'accent' => 'bg-purple-500', 'btn' => 'bg-purple-600 hover:bg-purple-700'],
             'gray' => ['bg' => 'bg-gray-50 dark:bg-gray-800/40', 'bgIcon' => 'bg-gray-200 dark:bg-gray-700', 'text' => 'text-gray-500 dark:text-gray-400', 'border' => 'hover:border-gray-400 dark:hover:border-gray-500', 'accent' => 'bg-gray-400', 'btn' => 'bg-gray-500 hover:bg-gray-600'],
         ];
         $modules = $this->getModules();
