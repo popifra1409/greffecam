@@ -88,30 +88,30 @@ class ModuleAccess extends Model
         ];
     }
 
-    public function getModules(): array
+    /**
+     * Modules accessibles à un utilisateur : tous pour un administrateur,
+     * sinon ceux accordés explicitement aux rôles de l'utilisateur.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public static function modulesPour(?User $utilisateur): array
     {
-        $user = auth()->user();
-        $allModules = ModuleAccess::getAvailableModules();
-
-        // ✅ Super Admin et Administrateur voient tout
-        if ($user->hasRole(['Super Administrateur', 'Administrateur'])) {
-            return $allModules;
+        if ($utilisateur === null) {
+            return [];
         }
 
-        // Filtrer selon les accès
-        $accessibleModules = [];
-        foreach ($user->roles as $role) {
-            $accesses = ModuleAccess::where('role_id', $role->id)
-                ->where('can_access', true)
-                ->get();
+        $tous = self::getAvailableModules();
 
-            foreach ($accesses as $access) {
-                if (isset($allModules[$access->module_code])) {
-                    $accessibleModules[$access->module_code] = $allModules[$access->module_code];
-                }
-            }
+        if ($utilisateur->hasRole(['Super Administrateur', 'Administrateur'])) {
+            return $tous;
         }
 
-        return $accessibleModules;
+        $codes = self::query()
+            ->whereIn('role_id', $utilisateur->roles->pluck('id'))
+            ->where('can_access', true)
+            ->pluck('module_code')
+            ->all();
+
+        return array_intersect_key($tous, array_flip($codes));
     }
 }

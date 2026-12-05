@@ -10,6 +10,7 @@ use Filament\Navigation\MenuItem;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\View\PanelsRenderHook;
 use Hasnayeen\Themes\Http\Middleware\SetTheme;
 use Hasnayeen\Themes\ThemesPlugin;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -59,6 +60,11 @@ class ComptabilitePanelProvider extends PanelProvider
             ->databaseNotifications()
             ->databaseNotificationsPolling('30s')
             ->sidebarCollapsibleOnDesktop()
+
+            ->renderHook(
+                PanelsRenderHook::TOPBAR_END,
+                fn () => view('filament.comptabilite.topbar-shortcuts')
+            )
 
             ->plugin(
                 ThemesPlugin::make()

@@ -15,30 +15,7 @@ class Dashboard extends BaseDashboard
 
     public function getModules(): array
     {
-        $user = auth()->user();
-        $allModules = ModuleAccess::getAvailableModules();
-
-        // ✅ Super Administrateur et Administrateur voient tout
-        if ($user->hasRole(['Super Administrateur', 'Administrateur'])) {
-            return $allModules;
-        }
-
-        // Filtrer selon les accès
-        $accessibleModules = [];
-
-        foreach ($user->roles as $role) {
-            $accesses = ModuleAccess::where('role_id', $role->id)
-                ->where('can_access', true)
-                ->get();
-
-            foreach ($accesses as $access) {
-                if (isset($allModules[$access->module_code])) {
-                    $accessibleModules[$access->module_code] = $allModules[$access->module_code];
-                }
-            }
-        }
-
-        return $accessibleModules;
+        return ModuleAccess::modulesPour(auth()->user());
     }
 
     public function estAdministrateur(): bool

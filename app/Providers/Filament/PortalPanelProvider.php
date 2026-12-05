@@ -41,6 +41,11 @@ class PortalPanelProvider extends PanelProvider
                 ? FilamentAsset::getTheme('app')?->getHtml()
                 : null,
         );
+
+        FilamentView::registerRenderHook(
+            PanelsRenderHook::SIDEBAR_NAV_START,
+            fn (): ?Htmlable => auth()->check() ? view('filament.partials.sidebar-search') : null,
+        );
     }
 
     public function panel(Panel $panel): Panel
@@ -60,6 +65,11 @@ class PortalPanelProvider extends PanelProvider
             ->databaseNotificationsPolling('30s')
             ->globalSearch(true)
             ->globalSearchKeyBindings(['command+k', 'ctrl+k'])
+
+            ->renderHook(
+                PanelsRenderHook::TOPBAR_END,
+                fn () => view('filament.portal.topbar-shortcuts')
+            )
 
             ->userMenuItems([
                 'profile' => MenuItem::make()
