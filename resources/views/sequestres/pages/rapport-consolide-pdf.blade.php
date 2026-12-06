@@ -32,7 +32,19 @@
         }
 
         .titre-document h1 { font-size: 13pt; }
+        .titre-document .type { font-size: 10pt; font-weight: bold; margin-top: 4px; }
         .periode { font-size: 9pt; color: #666; margin-top: 5px; }
+
+        .etat-vide {
+            margin: 40px auto;
+            padding: 25px;
+            width: 70%;
+            text-align: center;
+            border: 2px dashed #999;
+            color: #444;
+        }
+
+        .etat-vide strong { display: block; font-size: 12pt; margin-bottom: 8px; }
 
         table.rapport {
             width: 100%;
@@ -80,6 +92,12 @@
     </style>
 </head>
 <body>
+    @php
+        $nbColonnesMonnaie = ($afficheEntrees ? 1 : 0)
+            + ($afficheSorties ? 2 : 0)
+            + ($afficheSoldes ? 2 : 0);
+    @endphp
+
     <div class="header">
         <h1>République du Cameroun</h1>
         <h2>Paix - Travail - Patrie</h2>
@@ -87,6 +105,7 @@
 
     <div class="titre-document">
         <h1>RAPPORT CONSOLIDÉ DES SÉQUESTRES</h1>
+        <div class="type">{{ $libelleType }}</div>
         <div class="periode">
             @if($dateDebut || $dateFin)
                 Période : {{ $dateDebut ? \Carbon\Carbon::parse($dateDebut)->format('d/m/Y') : '...' }}
@@ -94,61 +113,93 @@
             @else
                 Toutes périodes confondues
             @endif
-            — {{ $libelleSolde }}
+            @if($afficheSoldes) — {{ $libelleSolde }} @endif
         </div>
     </div>
 
-    <table class="rapport">
-        <colgroup>
-            <col style="width: 11%">
-            <col style="width: 23%">
-            <col style="width: 10%">
-            <col style="width: 8%">
-            <col style="width: 10%">
-            <col style="width: 10%">
-            <col style="width: 10%">
-            <col style="width: 9%">
-            <col style="width: 9%">
-        </colgroup>
-        <thead>
-            <tr>
-                <th>N° Dossier Séquestre</th>
-                <th>Intitulé</th>
-                <th>Nature</th>
-                <th>Statut</th>
-                <th class="text-right">Entrées (période)</th>
-                <th class="text-right">Sorties (période)</th>
-                <th class="text-right">Montant Séquestre (période)</th>
-                <th class="text-right">{{ $libelleOuverture }}</th>
-                <th class="text-right">{{ $libelleSolde }}</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach($sequestres as $sequestre)
-            <tr>
-                <td>{{ $sequestre->numero_dossier_sequestre }}</td>
-                <td>{{ $sequestre->intitule }}</td>
-                <td>{{ $sequestre->natureSequestre?->libelle ?? '-' }}</td>
-                <td>{{ $sequestre->statutSequestre?->libelle ?? '-' }}</td>
-                <td class="text-right montant-positif">{{ number_format($sequestre->total_entrees_periode, 0, ',', ' ') }}</td>
-                <td class="text-right montant-negatif">{{ number_format($sequestre->total_sorties_periode, 0, ',', ' ') }}</td>
-                <td class="text-right">{{ number_format($sequestre->total_precompte_periode, 0, ',', ' ') }}</td>
-                <td class="text-right">{{ number_format($sequestre->solde_ouverture, 0, ',', ' ') }}</td>
-                <td class="text-right"><strong>{{ number_format($sequestre->solde_arrete, 0, ',', ' ') }}</strong></td>
-            </tr>
-            @endforeach
-        </tbody>
-        <tfoot>
-            <tr>
-                <td colspan="4" class="text-right">TOTAUX GÉNÉRAUX :</td>
-                <td class="text-right">{{ number_format($totalEntrees, 0, ',', ' ') }}</td>
-                <td class="text-right">{{ number_format($totalSorties, 0, ',', ' ') }}</td>
-                <td class="text-right">{{ number_format($totalPrecompte, 0, ',', ' ') }}</td>
-                <td class="text-right">{{ number_format($totalOuverture, 0, ',', ' ') }}</td>
-                <td class="text-right">{{ number_format($totalSolde, 0, ',', ' ') }}</td>
-            </tr>
-        </tfoot>
-    </table>
+    @if($sequestres->isEmpty())
+        <div class="etat-vide">
+            <strong>
+                {{ $typeRapport === 'soldes' ? 'Aucun séquestre trouvé' : 'Aucun mouvement sur la période sélectionnée' }}
+            </strong>
+            <p>
+                {{ match ($typeRapport) {
+                    'entrees' => 'Aucune entrée n’a été enregistrée sur cette période. Élargissez la période ou choisissez « Entrées, sorties et soldes ».',
+                    'sorties' => 'Aucune sortie n’a été enregistrée sur cette période. Élargissez la période ou choisissez « Entrées, sorties et soldes ».',
+                    'soldes' => 'Aucun séquestre ne correspond aux filtres de statut ou de nature.',
+                    default => 'Aucune entrée, sortie ou précompte n’a été enregistré sur cette période. Élargissez la période pour afficher les soldes.',
+                } }}
+            </p>
+        </div>
+    @else
+        <table class="rapport">
+            <colgroup>
+                <col style="width: 12%">
+                <col style="width: 24%">
+                <col style="width: 10%">
+                <col style="width: 8%">
+                @for($i = 0; $i < $nbColonnesMonnaie; $i++)
+                    <col>
+                @endfor
+            </colgroup>
+            <thead>
+                <tr>
+                    <th>N° Dossier Séquestre</th>
+                    <th>Intitulé</th>
+                    <th>Nature</th>
+                    <th>Statut</th>
+                    @if($afficheEntrees)
+                        <th class="text-right">Entrées (période)</th>
+                    @endif
+                    @if($afficheSorties)
+                        <th class="text-right">Sorties (période)</th>
+                        <th class="text-right">Montant Séquestre (période)</th>
+                    @endif
+                    @if($afficheSoldes)
+                        <th class="text-right">{{ $libelleOuverture }}</th>
+                        <th class="text-right">{{ $libelleSolde }}</th>
+                    @endif
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($sequestres as $sequestre)
+                <tr>
+                    <td>{{ $sequestre->numero_dossier_sequestre }}</td>
+                    <td>{{ $sequestre->intitule }}</td>
+                    <td>{{ $sequestre->natureSequestre?->libelle ?? '-' }}</td>
+                    <td>{{ $sequestre->statutSequestre?->libelle ?? '-' }}</td>
+                    @if($afficheEntrees)
+                        <td class="text-right montant-positif">{{ number_format($sequestre->total_entrees_periode, 0, ',', ' ') }}</td>
+                    @endif
+                    @if($afficheSorties)
+                        <td class="text-right montant-negatif">{{ number_format($sequestre->total_sorties_periode, 0, ',', ' ') }}</td>
+                        <td class="text-right">{{ number_format($sequestre->total_precompte_periode, 0, ',', ' ') }}</td>
+                    @endif
+                    @if($afficheSoldes)
+                        <td class="text-right">{{ number_format($sequestre->solde_ouverture, 0, ',', ' ') }}</td>
+                        <td class="text-right"><strong>{{ number_format($sequestre->solde_arrete, 0, ',', ' ') }}</strong></td>
+                    @endif
+                </tr>
+                @endforeach
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="4" class="text-right">TOTAUX GÉNÉRAUX :</td>
+                    @if($afficheEntrees)
+                        <td class="text-right">{{ number_format($totalEntrees, 0, ',', ' ') }}</td>
+                    @endif
+                    @if($afficheSorties)
+                        <td class="text-right">{{ number_format($totalSorties, 0, ',', ' ') }}</td>
+                        <td class="text-right">{{ number_format($totalPrecompte, 0, ',', ' ') }}</td>
+                    @endif
+                    @if($afficheSoldes)
+                        <td class="text-right">{{ number_format($totalOuverture, 0, ',', ' ') }}</td>
+                        <td class="text-right">{{ number_format($totalSolde, 0, ',', ' ') }}</td>
+                    @endif
+                </tr>
+            </tfoot>
+        </table>
+    @endif
 
     <div class="footer">
         Rapport généré le {{ $dateImpression->format('d/m/Y à H:i') }} —

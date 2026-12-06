@@ -22,12 +22,15 @@ class ViewDossier extends ViewRecord
                 ->visible(fn($record) => in_array($record->statut, ['ouvert', 'en_instance']))
                 ->url(fn($record) => \App\Modules\DecisionRecours\Filament\Resources\DecisionResource::getUrl('create', ['dossier_id' => $record->id])),
 
-            // ✅ NOUVEAU : Créer un séquestre (nécessite qu'une décision existe déjà dans ce dossier)
+            // ✅ NOUVEAU : Créer un séquestre (nécessite qu'une décision du dossier
+            // n'ait pas encore de séquestre ; une décision = un seul séquestre)
             Actions\Action::make('creer_sequestre')
                 ->label('Créer un séquestre')
                 ->icon('heroicon-o-lock-closed')
                 ->color('warning')
-                ->visible(fn($record) => $record->decisions()->count() > 0)
+                ->visible(fn($record) => $record->decisions()
+                    ->whereDoesntHave('sequestres')
+                    ->exists())
                 ->url(fn($record) => \App\Modules\SequestreCaution\Filament\Resources\SequestreResource::getUrl(
                     'create',
                     ['dossier_id' => $record->id],

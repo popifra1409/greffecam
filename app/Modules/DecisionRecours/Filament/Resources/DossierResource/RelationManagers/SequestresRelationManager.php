@@ -7,6 +7,8 @@ use Filament\Forms\Form;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables;
 use Filament\Tables\Table;
+use App\Models\Sequestre;
+use App\Rules\DecisionSansSequestre;
 
 class SequestresRelationManager extends RelationManager
 {
@@ -19,9 +21,22 @@ class SequestresRelationManager extends RelationManager
         return $form->schema([
             Forms\Components\Select::make('decision_id')
                 ->label('Décision concernée')
-                ->relationship('decision', 'numero_repertoire', fn($query) => $query->where('dossier_id', $this->getOwnerRecord()->id))
+                // Une décision ne produit qu'un séquestre : elle est retirée des choix
+                // dès qu'elle en a déjà un (hors celui en cours d'édition).
+                ->relationship(
+                    'decision',
+                    'numero_repertoire',
+                    fn($query, ?Sequestre $record) => $query
+                        ->where('dossier_id', $this->getOwnerRecord()->id)
+                        ->whereDoesntHave('sequestres', fn($query) => blank($record?->getKey())
+                            ? $query
+                            : $query->whereKeyNot($record->getKey())),
+                )
                 ->required()
-                ->searchable(),
+                ->searchable()
+                ->rules(fn (?Sequestre $record): array => [
+                    new DecisionSansSequestre($record?->getKey()),
+                ]),
 
             Forms\Components\Select::make('nature_sequestre_id')
                 ->label('Nature du séquestre')

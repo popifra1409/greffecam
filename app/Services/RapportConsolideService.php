@@ -18,14 +18,76 @@ use Illuminate\Support\Collection;
  */
 class RapportConsolideService
 {
+    public const TYPES = [
+        'complet' => 'Entrées, sorties et soldes',
+        'entrees' => 'Entrées uniquement',
+        'sorties' => 'Sorties uniquement',
+        'soldes' => 'Soldes des séquestres',
+    ];
+
+    public const RACCOURCIS_PERIODE = [
+        'aujourd_hui' => 'Aujourd’hui',
+        'semaine_courante' => 'Cette semaine',
+        'semaine_derniere' => 'Semaine dernière',
+        'mois_courant' => 'Ce mois',
+        'mois_dernier' => 'Mois dernier',
+        'annee_courante' => 'Cette année',
+        'annee_derniere' => 'Année dernière',
+    ];
+
+    public function typeRapport(?string $type): string
+    {
+        return array_key_exists($type ?? '', self::TYPES) ? $type : 'complet';
+    }
+
+    /**
+     * Bornes [début, fin] d'un raccourci de période, au format Y-m-d.
+     * Un raccourci inconnu renvoie deux valeurs nulles (période personnalisée).
+     */
+    public function datesRaccourci(string $raccourci, ?Carbon $aujourdhui = null): array
+    {
+        $jour = ($aujourdhui ?? Carbon::today())->copy()->startOfDay();
+
+        return match ($raccourci) {
+            'aujourd_hui' => [$jour->toDateString(), $jour->toDateString()],
+            'semaine_courante' => [
+                $jour->copy()->startOfWeek(Carbon::MONDAY)->toDateString(),
+                $jour->copy()->endOfWeek(Carbon::SUNDAY)->toDateString(),
+            ],
+            'semaine_derniere' => [
+                $jour->copy()->subWeek()->startOfWeek(Carbon::MONDAY)->toDateString(),
+                $jour->copy()->subWeek()->endOfWeek(Carbon::SUNDAY)->toDateString(),
+            ],
+            'mois_courant' => [
+                $jour->copy()->startOfMonth()->toDateString(),
+                $jour->copy()->endOfMonth()->toDateString(),
+            ],
+            'mois_dernier' => [
+                $jour->copy()->subMonthNoOverflow()->startOfMonth()->toDateString(),
+                $jour->copy()->subMonthNoOverflow()->endOfMonth()->toDateString(),
+            ],
+            'annee_courante' => [
+                $jour->copy()->startOfYear()->toDateString(),
+                $jour->copy()->endOfYear()->toDateString(),
+            ],
+            'annee_derniere' => [
+                $jour->copy()->subYear()->startOfYear()->toDateString(),
+                $jour->copy()->subYear()->endOfYear()->toDateString(),
+            ],
+            default => [null, null],
+        };
+    }
+
     public function requete(
         ?string $dateDebut = null,
         ?string $dateFin = null,
         ?int $statutId = null,
         ?int $natureId = null,
+        ?string $typeRapport = null,
     ): Builder {
         $dateDebut = $dateDebut ? Carbon::parse($dateDebut)->toDateString() : null;
         $dateFin = $dateFin ? Carbon::parse($dateFin)->toDateString() : null;
+        $typeRapport = $this->typeRapport($typeRapport);
 
         $filtreDates = function (Builder $query) use ($dateDebut, $dateFin) {
             if ($dateDebut) {
@@ -49,10 +111,32 @@ class RapportConsolideService
                 . ' order by m.date_mouvement desc, m.id desc limit 1), sequestres.fonds_initial)'
             : 'sequestres.fonds_initial';
 
-        return Sequestre::query()
+        $requete = Sequestre::query()
             ->with(['natureSequestre', 'statutSequestre'])
             ->when($statutId, fn(Builder $q) => $q->where('statut_sequestre_id', $statutId))
-            ->when($natureId, fn(Builder $q) => $q->where('nature_sequestre_id', $natureId))
+            ->when($natureId, fn(Builder $q) => $q->where('nature_sequestre_id', $natureId));
+
+        // Le rapport ne garde que les séquestres concernés par le type choisi.
+        // « complet » sur une période ne garde que ceux qui y ont bougé : à
+        // défaut, le tableau et le PDF affichent un état vide.
+        $requete = match ($typeRapport) {
+            'entrees' => $requete->whereHas('mouvements', function (Builder $query) use ($filtreDates) {
+                $query->where('type_mouvement', 'versement');
+                $filtreDates($query);
+            }),
+            'sorties' => $requete->whereHas('mouvements', function (Builder $query) use ($filtreDates) {
+                $query->where('type_mouvement', 'retrait');
+                $filtreDates($query);
+            }),
+            'complet' => ($dateDebut || $dateFin)
+                ? $requete->whereHas('mouvements', function (Builder $query) use ($filtreDates) {
+                    $filtreDates($query);
+                })
+                : $requete,
+            default => $requete,
+        };
+
+        return $requete
             ->addSelect([
                 'total_entrees_periode' => MouvementSequestre::selectRaw('coalesce(sum(montant_mouvement), 0)')
                     ->whereColumn('sequestre_id', 'sequestres.id')

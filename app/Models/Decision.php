@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Spatie\Activitylog\Traits\LogsActivity;
 use Spatie\Activitylog\LogOptions;
@@ -227,6 +228,11 @@ class Decision extends Model
     public function recours()
     {
         return $this->hasMany(Recours::class);
+    }
+
+    public function sequestres(): HasMany
+    {
+        return $this->hasMany(Sequestre::class);
     }
 
     // ✅ ACCESSEURS POUR COMPOSITION

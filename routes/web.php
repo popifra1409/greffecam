@@ -62,18 +62,25 @@ Route::get('/sequestres/{sequestre}/mouvements/etat-pdf', function (\Illuminate\
 Route::get('/sequestres/rapport-consolide/pdf', function (\Illuminate\Http\Request $request, RapportConsolideService $service) {
     $dateDebut = $request->query('date_debut');
     $dateFin = $request->query('date_fin');
+    $typeRapport = $service->typeRapport($request->query('type_rapport'));
 
     $sequestres = $service->requete(
         dateDebut: $dateDebut,
         dateFin: $dateFin,
         statutId: $request->query('statut_sequestre_id'),
         natureId: $request->query('nature_sequestre_id'),
+        typeRapport: $typeRapport,
     )->get();
 
     $data = [
         'sequestres' => $sequestres,
         'dateDebut' => $dateDebut,
         'dateFin' => $dateFin,
+        'typeRapport' => $typeRapport,
+        'libelleType' => RapportConsolideService::TYPES[$typeRapport],
+        'afficheEntrees' => in_array($typeRapport, ['complet', 'entrees'], true),
+        'afficheSorties' => in_array($typeRapport, ['complet', 'sorties'], true),
+        'afficheSoldes' => in_array($typeRapport, ['complet', 'soldes'], true),
         'libelleSolde' => $service->libelleSolde($dateFin),
         'libelleOuverture' => $service->libelleOuverture($dateDebut),
         'dateImpression' => now(),
@@ -85,6 +92,7 @@ Route::get('/sequestres/rapport-consolide/pdf', function (\Illuminate\Http\Reque
 
     \App\Support\JournalAudit::journaliser('rapports', 'pdf_genere', [
         'rapport' => 'Rapport consolidé des séquestres',
+        'type_rapport' => $typeRapport,
         'date_debut' => $dateDebut,
         'date_fin' => $dateFin,
         'statut_sequestre_id' => $request->query('statut_sequestre_id'),

@@ -48,7 +48,29 @@ class RapportConsolide extends Page implements HasTable
             'date_fin' => $this->dateFinFiltre(),
             'statut_sequestre_id' => $this->tableFilters['statut_sequestre_id']['value'] ?? null,
             'nature_sequestre_id' => $this->tableFilters['nature_sequestre_id']['value'] ?? null,
+            'type_rapport' => $this->typeRapport(),
         ], fn($valeur) => filled($valeur)));
+    }
+
+    protected function typeRapport(): string
+    {
+        return app(RapportConsolideService::class)
+            ->typeRapport($this->tableFilters['type_rapport']['value'] ?? null);
+    }
+
+    protected function afficheEntrees(): bool
+    {
+        return in_array($this->typeRapport(), ['complet', 'entrees'], true);
+    }
+
+    protected function afficheSorties(): bool
+    {
+        return in_array($this->typeRapport(), ['complet', 'sorties'], true);
+    }
+
+    protected function afficheSoldes(): bool
+    {
+        return in_array($this->typeRapport(), ['complet', 'soldes'], true);
     }
 
     protected function dateDebutFiltre(): ?string
@@ -66,16 +88,19 @@ class RapportConsolide extends Page implements HasTable
      */
     public function getSubheading(): ?string
     {
+        $type = RapportConsolideService::TYPES[$this->typeRapport()];
         $debut = $this->dateDebutFiltre();
         $fin = $this->dateFinFiltre();
 
         if (! $debut && ! $fin) {
-            return 'Toutes périodes confondues — soldes actuels';
+            return $type . ' — toutes périodes confondues';
         }
 
-        return 'Période : ' . ($debut ? Carbon::parse($debut)->format('d/m/Y') : 'origine')
+        return $type . ' — Période : ' . ($debut ? Carbon::parse($debut)->format('d/m/Y') : 'origine')
             . ' → ' . ($fin ? Carbon::parse($fin)->format('d/m/Y') : 'aujourd\'hui')
-            . ' — soldes arrêtés au ' . ($fin ? Carbon::parse($fin)->format('d/m/Y') : Carbon::today()->format('d/m/Y'));
+            . ($this->afficheSoldes()
+                ? ' — soldes arrêtés au ' . ($fin ? Carbon::parse($fin)->format('d/m/Y') : Carbon::today()->format('d/m/Y'))
+                : '');
     }
 
     public function table(Table $table): Table
@@ -111,6 +136,7 @@ class RapportConsolide extends Page implements HasTable
                     ->money('XAF')
                     ->color('success')
                     ->alignEnd()
+                    ->visible(fn(): bool => $this->afficheEntrees())
                     ->summarize(Tables\Columns\Summarizers\Sum::make()->money('XAF')->label('Total')),
 
                 Tables\Columns\TextColumn::make('total_sorties_periode')
@@ -118,6 +144,7 @@ class RapportConsolide extends Page implements HasTable
                     ->money('XAF')
                     ->color('danger')
                     ->alignEnd()
+                    ->visible(fn(): bool => $this->afficheSorties())
                     ->summarize(Tables\Columns\Summarizers\Sum::make()->money('XAF')->label('Total')),
 
                 Tables\Columns\TextColumn::make('total_precompte_periode')
@@ -125,6 +152,7 @@ class RapportConsolide extends Page implements HasTable
                     ->money('XAF')
                     ->color('warning')
                     ->alignEnd()
+                    ->visible(fn(): bool => $this->afficheSorties())
                     ->summarize(Tables\Columns\Summarizers\Sum::make()->money('XAF')->label('Total')),
 
                 Tables\Columns\TextColumn::make('solde_ouverture')
@@ -132,6 +160,7 @@ class RapportConsolide extends Page implements HasTable
                     ->money('XAF')
                     ->alignEnd()
                     ->color('gray')
+                    ->visible(fn(): bool => $this->afficheSoldes())
                     ->summarize(Tables\Columns\Summarizers\Sum::make()->money('XAF')->label('Total')),
 
                 Tables\Columns\TextColumn::make('solde_arrete')
@@ -140,6 +169,7 @@ class RapportConsolide extends Page implements HasTable
                     ->weight('bold')
                     ->alignEnd()
                     ->color(fn($state) => $state >= 0 ? 'success' : 'danger')
+                    ->visible(fn(): bool => $this->afficheSoldes())
                     ->summarize(Tables\Columns\Summarizers\Sum::make()->money('XAF')->label('Total général')),
             ])
             ->filters([
@@ -149,6 +179,19 @@ class RapportConsolide extends Page implements HasTable
                 Tables\Filters\Filter::make('periode')
                     ->label('Période')
                     ->form([
+                        \Filament\Forms\Components\Select::make('raccourci')
+                            ->label('Période prédéfinie')
+                            ->placeholder('Personnalisée')
+                            ->options(RapportConsolideService::RACCOURCIS_PERIODE)
+                            ->live()
+                            ->afterStateUpdated(function ($state, callable $set) {
+                                [$debut, $fin] = app(RapportConsolideService::class)->datesRaccourci((string) $state);
+                                $set('date_debut', $debut);
+                                $set('date_fin', $fin);
+                                $set('annee', null);
+                            })
+                            ->helperText('Un raccourci remplit les deux dates ; vous pouvez ensuite les affiner.'),
+
                         \Filament\Forms\Components\Select::make('annee')
                             ->label('Année')
                             ->placeholder('Toutes les périodes')
@@ -160,6 +203,7 @@ class RapportConsolide extends Page implements HasTable
                             ->afterStateUpdated(function ($state, callable $set) {
                                 $set('date_debut', filled($state) ? "{$state}-01-01" : null);
                                 $set('date_fin', filled($state) ? "{$state}-12-31" : null);
+                                $set('raccourci', null);
                             })
                             ->helperText('Choisir une année remplit les deux dates ; vous pouvez ensuite les affiner.'),
 
@@ -168,16 +212,22 @@ class RapportConsolide extends Page implements HasTable
                             ->native(false)
                             ->displayFormat('d/m/Y')
                             ->live()
-                            // Une date saisie à la main ne correspond plus à
-                            // l'année entière : on vide le raccourci « Année ».
-                            ->afterStateUpdated(fn(callable $set) => $set('annee', null)),
+                            // Une date saisie à la main ne correspond plus au
+                            // raccourci ni à l'année entière : on les vide.
+                            ->afterStateUpdated(function (callable $set) {
+                                $set('annee', null);
+                                $set('raccourci', null);
+                            }),
 
                         \Filament\Forms\Components\DatePicker::make('date_fin')
                             ->label('Au')
                             ->native(false)
                             ->displayFormat('d/m/Y')
                             ->live()
-                            ->afterStateUpdated(fn(callable $set) => $set('annee', null)),
+                            ->afterStateUpdated(function (callable $set) {
+                                $set('annee', null);
+                                $set('raccourci', null);
+                            }),
                     ])
                     // La période alimente les totaux et les soldes dans
                     // getBaseQuery(), elle ne masque aucun séquestre.
@@ -195,6 +245,14 @@ class RapportConsolide extends Page implements HasTable
                         ];
                     }),
 
+                Tables\Filters\SelectFilter::make('type_rapport')
+                    ->label('Type de rapport')
+                    ->options(RapportConsolideService::TYPES)
+                    ->default('complet')
+                    // Le type pilote les colonnes et getBaseQuery(), il ne
+                    // filtre aucune colonne SQL : on neutralise le filtre.
+                    ->query(fn(Builder $query): Builder => $query),
+
                 Tables\Filters\SelectFilter::make('statut_sequestre_id')
                     ->label('Statut')
                     ->relationship('statutSequestre', 'libelle'),
@@ -203,7 +261,19 @@ class RapportConsolide extends Page implements HasTable
                     ->label('Nature')
                     ->relationship('natureSequestre', 'libelle'),
             ])
-            ->defaultSort('numero_dossier_sequestre');
+            ->defaultSort('numero_dossier_sequestre')
+            ->emptyStateIcon(fn(): string => $this->typeRapport() === 'soldes'
+                ? 'heroicon-o-banknotes'
+                : 'heroicon-o-document-magnifying-glass')
+            ->emptyStateHeading(fn(): string => $this->typeRapport() === 'soldes'
+                ? 'Aucun séquestre trouvé'
+                : 'Aucun mouvement sur la période sélectionnée')
+            ->emptyStateDescription(fn(): string => match ($this->typeRapport()) {
+                'entrees' => 'Aucune entrée n’a été enregistrée sur cette période. Élargissez la période ou choisissez « Entrées, sorties et soldes ».',
+                'sorties' => 'Aucune sortie n’a été enregistrée sur cette période. Élargissez la période ou choisissez « Entrées, sorties et soldes ».',
+                'soldes' => 'Aucun séquestre ne correspond aux filtres de statut ou de nature.',
+                default => 'Aucune entrée, sortie ou précompte n’a été enregistré sur cette période. Élargissez la période pour afficher les soldes.',
+            });
     }
 
     /**
@@ -218,6 +288,7 @@ class RapportConsolide extends Page implements HasTable
             dateFin: $this->dateFinFiltre(),
             statutId: $this->tableFilters['statut_sequestre_id']['value'] ?? null,
             natureId: $this->tableFilters['nature_sequestre_id']['value'] ?? null,
+            typeRapport: $this->typeRapport(),
         );
     }
 }

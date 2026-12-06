@@ -6,6 +6,7 @@ use App\Modules\SequestreCaution\Filament\Resources\SequestreResource\Pages;
 use App\Modules\SequestreCaution\Filament\Resources\SequestreResource\RelationManagers;
 use App\Models\Sequestre;
 use App\Models\Decision;
+use App\Rules\DecisionSansSequestre;
 use App\Traits\HasResourcePermissions;
 use App\Filament\Filters\PeriodeFilter;
 use Filament\Forms;
@@ -95,7 +96,8 @@ class SequestreResource extends Resource
                                 ->required()
                                 ->live()
                                 // ✅ Pré-remplissage automatique : si on arrive depuis ViewDossier
-                                // avec un dossier n'ayant qu'UNE SEULE décision, on la sélectionne d'office
+                                // avec un dossier n'ayant qu'UNE SEULE décision encore libre, on la
+                                // sélectionne d'office
                                 ->default(function () {
                                     $dossierId = request()->query('dossier_id');
 
@@ -103,16 +105,24 @@ class SequestreResource extends Resource
                                         return null;
                                     }
 
-                                    $decisions = Decision::where('dossier_id', $dossierId)->pluck('id');
+                                    $decisions = Decision::where('dossier_id', $dossierId)
+                                        ->whereDoesntHave('sequestres')
+                                        ->pluck('id');
 
                                     return $decisions->count() === 1 ? $decisions->first() : null;
                                 })
-                                ->getSearchResultsUsing(function (string $search) {
+                                // Une décision ne produit qu'un séquestre : les décisions déjà
+                                // rattachées sont écartées des choix (celle du séquestre en cours
+                                // d'édition reste proposée).
+                                ->getSearchResultsUsing(function (string $search, ?Sequestre $record) {
                                     $dossierId = request()->query('dossier_id');
 
                                     return Decision::query()
                                         ->with('dossier')
                                         ->when($dossierId, fn($query) => $query->where('dossier_id', $dossierId))
+                                        ->whereDoesntHave('sequestres', fn($query) => blank($record?->getKey())
+                                            ? $query
+                                            : $query->whereKeyNot($record->getKey()))
                                         ->where(function ($query) use ($search) {
                                             $query->whereHas('dossier', fn($q) => $q->where('numero_dossier', 'like', "%{$search}%"))
                                                 ->orWhere('numero_repertoire', 'like', "%{$search}%");
@@ -127,11 +137,14 @@ class SequestreResource extends Resource
                                     $decision = Decision::with('dossier')->find($value);
                                     return $decision ? static::formaterLabelDecision($decision) : null;
                                 })
-                                ->options(function () {
+                                ->options(function (?Sequestre $record) {
                                     $dossierId = request()->query('dossier_id');
 
                                     return Decision::with('dossier')
                                         ->when($dossierId, fn($query) => $query->where('dossier_id', $dossierId))
+                                        ->whereDoesntHave('sequestres', fn($query) => blank($record?->getKey())
+                                            ? $query
+                                            : $query->whereKeyNot($record->getKey()))
                                         ->latest()
                                         ->limit(100)
                                         ->get()
@@ -139,11 +152,16 @@ class SequestreResource extends Resource
                                             $decision->id => static::formaterLabelDecision($decision),
                                         ]);
                                 })
-                                ->helperText(function () {
+                                ->rules(fn (?Sequestre $record): array => [
+                                    new DecisionSansSequestre($record?->getKey()),
+                                ])
+                                ->helperText(function (?Sequestre $record) {
                                     $dossierId = request()->query('dossier_id');
-                                    return $dossierId
-                                        ? 'Liste restreinte aux décisions de ce dossier.'
-                                        : 'Sélectionnez la décision déjà rendue à l\'origine de ce séquestre.';
+                                    $portee = $dossierId ? 'Liste restreinte aux décisions de ce dossier. ' : '';
+
+                                    return $portee . ($record?->getKey()
+                                        ? 'La décision de ce séquestre ne peut pas être remplacée par une décision déjà utilisée.'
+                                        : 'Les décisions déjà rattachées à un séquestre sont masquées.');
                                 }),
 
                             Forms\Components\Placeholder::make('dossier_info')
@@ -481,6 +499,7 @@ class SequestreResource extends Resource
                     ->label('N° Décision')
                     ->badge()
                     ->color('gray')
+                    ->searchable()
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('date_ouverture')
