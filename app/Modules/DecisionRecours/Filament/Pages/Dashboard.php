@@ -17,6 +17,7 @@ class Dashboard extends BaseDashboard
         return [
             // Stats d'ensemble (en haut)
             \App\Modules\DecisionRecours\Filament\Widgets\StatsOverviewWidget::class,
+            \App\Modules\DecisionRecours\Filament\Widgets\SectionsStatsWidget::class,
 
             // Widgets tableaux
             \App\Modules\DecisionRecours\Filament\Widgets\DossiersRecentWidget::class,

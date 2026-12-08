@@ -18,8 +18,10 @@ class DecisionsStatsWidget extends ChartWidget
 
     protected function getData(): array
     {
-        // Compter les décisions par statut
-        $stats = Decision::select('statut', DB::raw('count(*) as total'))
+        // Compter les décisions par statut (cloisonnées pour un greffier)
+        $stats = Decision::query()
+            ->visiblesPar(auth()->user())
+            ->select('statut', DB::raw('count(*) as total'))
             ->groupBy('statut')
             ->pluck('total', 'statut')
             ->toArray();

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Traits\JournaliseActivite;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -68,6 +69,20 @@ class Recours extends Model
     public function getNombreDocumentsAttribute(): int
     {
         return count($this->documents_mise_en_etat ?? []);
+    }
+
+    /**
+     * Un greffier ne voit que les recours attachés à des décisions visibles.
+     */
+    public function scopeVisiblesPar(Builder $query, ?User $user = null): Builder
+    {
+        $user ??= auth()->user();
+
+        if (! $user || ! $user->estRestreintAuxSections()) {
+            return $query;
+        }
+
+        return $query->whereHas('decision', fn (Builder $decision) => $decision->visiblesPar($user));
     }
 
     // Boot - générer numéro automatique

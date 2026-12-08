@@ -37,6 +37,18 @@ class StatsOverviewWidget extends BaseWidget
             ->whereBetween('date_mouvement', [$debutMois, $finMois])
             ->sum('montant_precompte');
 
+        // Solde total = somme du dernier solde du grand livre de chaque
+        // séquestre, ou de son fonds initial à défaut de mouvement — même
+        // règle que l'accesseur Sequestre::solde_actuel, mais en une requête.
+        $soldeTotal = (float) Sequestre::query()
+            ->selectRaw(
+                'coalesce(sum(coalesce((select m.solde_apres from mouvements_sequestre m'
+                . ' where m.sequestre_id = sequestres.id'
+                . ' order by m.date_mouvement desc, m.id desc limit 1), sequestres.fonds_initial)), 0) as total'
+            )
+            ->first()
+            ->total;
+
         $mois = now()->translatedFormat('F Y');
 
         return [
@@ -65,6 +77,11 @@ class StatsOverviewWidget extends BaseWidget
                 ->description('Montants précomptés en ' . $mois)
                 ->descriptionIcon('heroicon-o-receipt-percent')
                 ->color('warning'),
+
+            Stat::make('Total solde séquestre', number_format($soldeTotal, 0, ',', ' ') . ' FCFA')
+                ->description('Cumul des soldes actuels')
+                ->descriptionIcon('heroicon-o-banknotes')
+                ->color($soldeTotal >= 0 ? 'success' : 'danger'),
         ];
     }
 }

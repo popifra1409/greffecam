@@ -51,6 +51,14 @@ class RecoursResource extends Resource
         return 'delete_recours';
     }
 
+    /**
+     * Un greffier ne voit que les recours des décisions de ses sections.
+     */
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->visiblesPar(auth()->user());
+    }
+
     public static function form(Form $form): Form
     {
         return $form
@@ -61,7 +69,11 @@ class RecoursResource extends Resource
                             ->label('Décision attaquée')
                             ->options(function () {
                                 return \App\Models\Decision::query()
+                                    ->visiblesPar(auth()->user())
                                     ->whereIn('statut', ['saisie', 'signee', 'enregistree', 'archivee'])
+                                    ->whereNull('grosse_reference')
+                                    ->whereNull('grosse_date')
+                                    ->whereNull('grosse_fichier')
                                     ->orderBy('created_at', 'desc')
                                     ->limit(100) // Limiter pour performance
                                     ->get()
@@ -173,14 +185,7 @@ class RecoursResource extends Resource
                                 Forms\Components\Select::make('type')
                                     ->label('Type de document')
                                     ->required()
-                                    ->options(function () {
-                                        return \App\Models\TypeDocument::where('is_active', true)
-                                            ->orderBy('libelle')
-                                            ->get()
-                                            ->mapWithKeys(fn($type) => [
-                                                $type->code => ($type->icone ? $type->icone . ' ' : '') . $type->libelle
-                                            ]);
-                                    })
+                                    ->options(fn() => \App\Models\TypeDocument::optionsPour(\App\Models\TypeDocument::CATEGORIE_RECOURS))
                                     ->searchable(),
 
                                 Forms\Components\DatePicker::make('date')
@@ -242,25 +247,23 @@ class RecoursResource extends Resource
                         : null)
                     ->tooltip('Cliquez pour voir la décision'),
 
-                Tables\Columns\TextColumn::make('type_recours')
+                Tables\Columns\TextColumn::make('typeRecours.libelle')
                     ->label('Type')
                     ->badge()
-                    ->formatStateUsing(fn(string $state): string => match ($state) {
-                        'appel' => '⚖️ Appel',
-                        'opposition' => '⚠️ Opposition',
-                        'tierce_opposition' => '👥 Tierce opposition',
-                        'retractation' => '🔄 Rétractation',
-                        'revision' => '🔍 Révision',
-                        'pourvoi_cassation' => '⚖️ Pourvoi',
-                        default => $state,
+                    ->state(fn(Recours $record): string => match ($record->typeRecours?->code) {
+                        'AP' => '⚖️ Appel',
+                        'OP' => '⚠️ Opposition',
+                        'TOP' => '👥 Tierce opposition',
+                        'RE' => '🔄 Rétractation',
+                        // Repli sur l'ancien champ texte pour les recours
+                        // créés avant l'introduction de type_recours_id.
+                        default => $record->type_label,
                     })
-                    ->color(fn(string $state): string => match ($state) {
-                        'appel' => 'danger',
-                        'opposition' => 'warning',
-                        'pourvoi_cassation' => 'info',
-                        'tierce_opposition' => 'gray',
-                        'retractation' => 'secondary',
-                        'revision' => 'primary',
+                    ->color(fn(Recours $record): string => match ($record->typeRecours?->code) {
+                        'AP' => 'danger',
+                        'OP' => 'warning',
+                        'TOP' => 'gray',
+                        'RE' => 'secondary',
                         default => 'gray',
                     })
                     ->searchable()
@@ -313,16 +316,9 @@ class RecoursResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
-                Tables\Filters\SelectFilter::make('type_recours')
+                Tables\Filters\SelectFilter::make('type_recours_id')
                     ->label('Type de recours')
-                    ->options([
-                        'appel' => 'Appel',
-                        'opposition' => 'Opposition',
-                        'tierce_opposition' => 'Tierce opposition',
-                        'retractation' => 'Rétractation',
-                        'revision' => 'Révision',
-                        'pourvoi_cassation' => 'Pourvoi en cassation',
-                    ])
+                    ->relationship('typeRecours', 'libelle')
                     ->multiple(),
 
                 Tables\Filters\Filter::make('transmis')
@@ -426,12 +422,12 @@ class RecoursResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        return static::getModel()::count();
+        return (string) static::getEloquentQuery()->count();
     }
 
     public static function getNavigationBadgeColor(): ?string
     {
-        $count = static::getModel()::count();
+        $count = static::getEloquentQuery()->count();
 
         if ($count === 0) {
             return 'gray';

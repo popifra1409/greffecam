@@ -95,7 +95,7 @@ class DossierResource extends Resource
 
                                     Forms\Components\Select::make('section_id')
                                         ->label('Section')
-                                        ->relationship('section', 'libelle')
+                                        ->relationship('section', 'libelle', fn (Builder $query) => $query->visiblesPar(auth()->user()))
                                         ->required()
                                         ->searchable()
                                         ->preload()
@@ -120,7 +120,9 @@ class DossierResource extends Resource
                                         ->options(function (callable $get) {
                                             $sectionId = $get('section_id');
                                             if ($sectionId) {
-                                                return \App\Models\Matiere::where('section_id', $sectionId)
+                                                return \App\Models\Matiere::query()
+                                                    ->visiblesPar(auth()->user())
+                                                    ->where('section_id', $sectionId)
                                                     ->where('is_active', true)
                                                     ->pluck('designation', 'id');
                                             }
@@ -603,7 +605,7 @@ class DossierResource extends Resource
 
                 Tables\Filters\SelectFilter::make('section_id')
                     ->label('Section')
-                    ->relationship('section', 'libelle'),
+                    ->relationship('section', 'libelle', fn (Builder $query) => $query->visiblesPar(auth()->user())),
 
                 Tables\Filters\SelectFilter::make('matiere_id')
                     ->label('Matière')

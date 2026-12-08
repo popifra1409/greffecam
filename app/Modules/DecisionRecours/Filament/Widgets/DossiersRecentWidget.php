@@ -21,6 +21,7 @@ class DossiersRecentWidget extends BaseWidget
             ->description('Les 10 derniers dossiers créés')
             ->query(
                 Dossier::query()
+                    ->visiblesPar(auth()->user())
                     ->with(['tribunal', 'section', 'matiere', 'anneeJudiciaire'])
                     ->latest()
                     ->limit(10)

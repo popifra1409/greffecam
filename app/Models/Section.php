@@ -2,8 +2,11 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Spatie\Activitylog\Traits\LogsActivity;
 use Spatie\Activitylog\LogOptions;
 
@@ -15,12 +18,15 @@ class Section extends Model
         'libelle',
         'code',
         'type',
+        'chef_greffier_id',
+        'delai_signification_jours',
         'description',
         'utilise_assesseur',
         'is_active',
     ];
 
     protected $casts = [
+        'delai_signification_jours' => 'integer',
         'utilise_assesseur' => 'boolean',
         'is_active' => 'boolean',
     ];
@@ -59,6 +65,30 @@ class Section extends Model
     {
         return $this->belongsToMany(Greffier::class, 'greffier_section')
             ->withTimestamps();
+    }
+
+    public function chef(): BelongsTo
+    {
+        return $this->belongsTo(Greffier::class, 'chef_greffier_id');
+    }
+
+    public function recours(): HasManyThrough
+    {
+        return $this->hasManyThrough(Recours::class, Decision::class);
+    }
+
+    /**
+     * Un greffier ne voit que ses sections ; les autres rôles gardent l'accès global.
+     */
+    public function scopeVisiblesPar(Builder $query, ?User $user = null): Builder
+    {
+        $user ??= auth()->user();
+
+        if (! $user || ! $user->estRestreintAuxSections()) {
+            return $query;
+        }
+
+        return $query->whereIn('sections.id', $user->sectionsAutorisees());
     }
 
     // Helpers

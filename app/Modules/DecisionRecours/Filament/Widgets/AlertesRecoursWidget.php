@@ -20,6 +20,7 @@ class AlertesRecoursWidget extends BaseWidget
             ->description('Recours déclarés en attente de traitement par le greffe')
             ->query(
                 Recours::query()
+                    ->visiblesPar(auth()->user())
                     ->with(['decision.dossier.tribunal', 'decision'])
                     ->where(function($query) {
                         // Recours non transmis depuis plus de 7 jours

@@ -4,12 +4,13 @@ namespace App\Modules\DecisionRecours\Filament\Resources;
 
 use App\Modules\DecisionRecours\Filament\Resources\MatiereResource\Pages;
 use App\Models\Matiere;
+use App\Traits\HasResourcePermissions;
+use Illuminate\Database\Eloquent\Builder;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
-use App\Traits\HasResourcePermissions;
 
 class MatiereResource extends Resource
 {
@@ -49,6 +50,14 @@ class MatiereResource extends Resource
 
     protected static bool $hasTitleCaseModelLabel = false;
 
+    /**
+     * Un greffier ne voit que les matières de ses sections.
+     */
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->visiblesPar(auth()->user());
+    }
+
     public static function form(Form $form): Form
     {
         return $form
@@ -57,7 +66,7 @@ class MatiereResource extends Resource
                     ->schema([
                         Forms\Components\Select::make('section_id')
                             ->label('Section')
-                            ->relationship('section', 'libelle')
+                            ->relationship('section', 'libelle', fn (Builder $query) => $query->visiblesPar(auth()->user()))
                             ->required()
                             ->searchable()
                             ->preload()
@@ -76,6 +85,14 @@ class MatiereResource extends Resource
                             ->required()
                             ->maxLength(255)
                             ->placeholder('Ex: Droit du travail, Accidents de circulation'),
+
+                        Forms\Components\TextInput::make('delai_signification_jours')
+                            ->label('Délai de signification (jours)')
+                            ->numeric()
+                            ->minValue(0)
+                            ->maxValue(365)
+                            ->placeholder('10')
+                            ->helperText('Vide : délai de la section, sinon 10 jours.'),
 
                         Forms\Components\Textarea::make('description')
                             ->label('Description')
@@ -108,6 +125,12 @@ class MatiereResource extends Resource
                     ->sortable()
                     ->wrap(),
 
+                Tables\Columns\TextColumn::make('delai_signification_jours')
+                    ->label('Délai signification')
+                    ->suffix(' j')
+                    ->placeholder('Section')
+                    ->toggleable(isToggledHiddenByDefault: true),
+
                 Tables\Columns\IconColumn::make('is_active')
                     ->label('Actif')
                     ->boolean()
@@ -128,7 +151,7 @@ class MatiereResource extends Resource
             ->filters([
                 Tables\Filters\SelectFilter::make('section_id')
                     ->label('Section')
-                    ->relationship('section', 'libelle'),
+                    ->relationship('section', 'libelle', fn (Builder $query) => $query->visiblesPar(auth()->user())),
 
                 Tables\Filters\TernaryFilter::make('is_active')
                     ->label('Statut')

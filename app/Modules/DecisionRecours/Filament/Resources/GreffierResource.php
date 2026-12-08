@@ -51,6 +51,14 @@ class GreffierResource extends Resource
         return 'manage_greffiers';
     }
 
+    /**
+     * Un greffier ne voit que les greffiers de ses sections (et sa propre fiche).
+     */
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->visiblesPar(auth()->user());
+    }
+
     public static function form(Form $form): Form
     {
         return $form
@@ -125,14 +133,9 @@ class GreffierResource extends Resource
                     ->schema([
                         Forms\Components\Select::make('sections')
                             ->label('Sections affectées')
-                            ->relationship('sections', 'libelle', function ($query, callable $get) {
-                                $tribunalId = $get('tribunal_id');
-                                if ($tribunalId) {
-                                    // Filtrer les sections par le tribunal sélectionné
-                                    // Note: Si vos sections sont globales, retirez ce filtre
-                                    return $query->where('is_active', true);
-                                }
-                                return $query->where('is_active', true);
+                            ->relationship('sections', 'libelle', function ($query) {
+                                return $query->where('is_active', true)
+                                    ->visiblesPar(auth()->user());
                             })
                             ->multiple()
                             ->searchable()
@@ -198,7 +201,7 @@ class GreffierResource extends Resource
             ->filters([
                 Tables\Filters\SelectFilter::make('sections')
                     ->label('Section')
-                    ->relationship('sections', 'libelle')
+                    ->relationship('sections', 'libelle', fn (Builder $query) => $query->visiblesPar(auth()->user()))
                     ->searchable()
                     ->preload(),
 

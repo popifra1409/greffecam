@@ -8,6 +8,7 @@ use Filament\Resources\Pages\ViewRecord;
 use Filament\Infolists;
 use Filament\Infolists\Infolist;
 use Filament\Forms;
+use Filament\Forms\Get;
 
 class ViewDecision extends ViewRecord
 {
@@ -165,26 +166,123 @@ class ViewDecision extends ViewRecord
                         ->send();
                 }),
 
+            // ACTION 6 : SIGNIFICATION DE L'EXPÉDITION
+            Actions\Action::make('signaler_signification')
+                ->label(fn($record) => $record->est_signifiee ? 'Modifier la signification' : 'Signaler la signification')
+                ->icon('heroicon-o-envelope-open')
+                ->color(fn($record) => $record->est_signifiee ? 'gray' : 'warning')
+                ->visible(fn($record) => in_array($record->statut, ['enregistree', 'archivee']))
+                ->fillForm(fn($record): array => [
+                    'est_signifiee' => (bool) $record->est_signifiee,
+                    'date_signification' => $record->date_signification,
+                    'reference_acte_huissier' => $record->reference_acte_huissier,
+                    'fichier_signification' => $record->fichier_signification,
+                ])
+                ->form([
+                    Forms\Components\Toggle::make('est_signifiee')
+                        ->label('Cette expédition a été signifiée')
+                        ->live()
+                        ->columnSpanFull(),
+                    Forms\Components\DatePicker::make('date_signification')
+                        ->label('Date de signification')
+                        ->native(false)
+                        ->displayFormat('d/m/Y')
+                        ->required(fn(Get $get): bool => (bool) $get('est_signifiee'))
+                        ->visible(fn(Get $get): bool => (bool) $get('est_signifiee')),
+                    Forms\Components\TextInput::make('reference_acte_huissier')
+                        ->label('Référence acte d\'huissier')
+                        ->maxLength(255)
+                        ->visible(fn(Get $get): bool => (bool) $get('est_signifiee')),
+                    Forms\Components\FileUpload::make('fichier_signification')
+                        ->label('Acte de signification (PDF)')
+                        ->acceptedFileTypes(['application/pdf'])
+                        ->maxSize(10240)
+                        ->directory('decisions/significations')
+                        ->visible(fn(Get $get): bool => (bool) $get('est_signifiee'))
+                        ->columnSpanFull(),
+                ])
+                ->modalHeading('Signification de l\'expédition')
+                ->action(function ($record, array $data) {
+                    $signifiee = (bool) ($data['est_signifiee'] ?? false);
+
+                    $record->update($signifiee ? [
+                        'est_signifiee' => true,
+                        'date_signification' => $data['date_signification'] ?? null,
+                        'reference_acte_huissier' => $data['reference_acte_huissier'] ?? null,
+                        'fichier_signification' => $data['fichier_signification'] ?? null,
+                    ] : [
+                        'est_signifiee' => false,
+                        'date_signification' => null,
+                        'reference_acte_huissier' => null,
+                        'fichier_signification' => null,
+                    ]);
+
+                    \Filament\Notifications\Notification::make()
+                        ->title($signifiee ? '📨 Expédition marquée comme signifiée' : '↩️ Signification retirée')
+                        ->success()
+                        ->send();
+                }),
+
             // ACTION 6 : CERTIFICAT & GROSSE
             Actions\Action::make('certificat_grosse')
                 ->label('Certificat & Grosse')
                 ->icon('heroicon-o-document-check')
                 ->color('info')
-                ->visible(fn($record) => $record->statut === 'enregistree' && !$record->type_recours)
+                ->visible(fn($record) => $record->statut === 'enregistree'
+                    && !$record->aUnRecours()
+                    && !$record->aUneGrosse())
                 ->form([
-                    Forms\Components\Section::make('Certificat de non-appel')
+                    Forms\Components\Section::make('Certificat de non-opposition')
+                        ->description('Décision par défaut : après signification. Décision contradictoire : à l\'expiration du délai d\'opposition (10 jours).')
                         ->schema([
-                            Forms\Components\TextInput::make('certificat_non_appel_reference'),
-                            Forms\Components\DatePicker::make('certificat_non_appel_date')->native(false),
-                            Forms\Components\FileUpload::make('certificat_non_appel_fichier')
+                            Forms\Components\TextInput::make('certificat_non_opposition_reference')
+                                ->label('Référence du certificat'),
+                            Forms\Components\DatePicker::make('certificat_non_opposition_date')
+                                ->label('Date du certificat')
+                                ->native(false)
+                                ->displayFormat('d/m/Y'),
+                            Forms\Components\FileUpload::make('certificat_non_opposition_fichier')
+                                ->label('Certificat (PDF)')
+                                ->acceptedFileTypes(['application/pdf'])
                                 ->directory('decisions/certificats')
                                 ->columnSpanFull(),
-                        ])->columns(2)->collapsible(),
+                        ])->columns(2)->collapsible()->collapsed(),
+
+                    Forms\Components\Section::make('Certificat de non-appel')
+                        ->description('Délai de 15 jours après la signification à l\'autre partie.')
+                        ->schema([
+                            Forms\Components\TextInput::make('certificat_non_appel_reference')
+                                ->label('Référence du certificat'),
+                            Forms\Components\DatePicker::make('certificat_non_appel_date')
+                                ->label('Date du certificat')
+                                ->native(false)
+                                ->displayFormat('d/m/Y'),
+                            Forms\Components\FileUpload::make('certificat_non_appel_fichier')
+                                ->label('Certificat (PDF)')
+                                ->acceptedFileTypes(['application/pdf'])
+                                ->directory('decisions/certificats')
+                                ->columnSpanFull(),
+                        ])->columns(2)->collapsible()->collapsed(),
+
+                    Forms\Components\Section::make('Remise au tribunal / section')
+                        ->schema([
+                            Forms\Components\DatePicker::make('date_remise_tribunal')
+                                ->label('Date de remise au tribunal (section concernée)')
+                                ->native(false)
+                                ->displayFormat('d/m/Y'),
+                        ])->columns(2)->collapsible()->collapsed(),
+
                     Forms\Components\Section::make('Grosse')
                         ->schema([
-                            Forms\Components\TextInput::make('grosse_reference'),
-                            Forms\Components\DatePicker::make('grosse_date')->native(false),
+                            Forms\Components\TextInput::make('grosse_reference')
+                                ->label('Référence de la grosse'),
+                            Forms\Components\DatePicker::make('grosse_date')
+                                ->label('Date de la grosse')
+                                ->native(false)
+                                ->displayFormat('d/m/Y'),
                             Forms\Components\FileUpload::make('grosse_fichier')
+                                ->label('Grosse (PDF)')
+                                ->acceptedFileTypes(['application/pdf'])
                                 ->directory('decisions/grosses')
                                 ->columnSpanFull(),
                         ])->columns(2)->collapsible(),
@@ -224,21 +322,25 @@ class ViewDecision extends ViewRecord
                 ->visible(
                     fn($record) =>
                     in_array($record->statut, ['saisie', 'signee', 'enregistree', 'archivee']) &&
-                    !$record->type_recours
+                    !$record->aUnRecours() &&
+                    !$record->aUneGrosse()
                 )
                 ->form([
                     Forms\Components\Select::make('type_recours_id')
                         ->label('Type de recours')
                         ->required()
-                        ->relationship('typeRecours', 'libelle', function ($query) {
-                            return $query->where('is_active', true);
-                        })
-                        ->getOptionLabelFromRecordUsing(
-                            fn($record) =>
-                            ($record->icone ?? '⚖️') . ' ' . $record->libelle
-                        )
+                        // La décision n'a pas de relation typeRecours : les options
+                        // viennent directement du référentiel (la relation n'existe
+                        // que côté Recours).
+                        ->options(fn() => \App\Models\TypeRecours::query()
+                            ->where('is_active', true)
+                            ->orderBy('libelle')
+                            ->get()
+                            ->mapWithKeys(fn(\App\Models\TypeRecours $type) => [
+                                $type->id => '⚖️ ' . $type->libelle,
+                            ])
+                            ->all())
                         ->searchable()
-                        ->preload()
                         ->live(),
 
                     Forms\Components\DatePicker::make('date_recours')
@@ -260,12 +362,28 @@ class ViewDecision extends ViewRecord
                 ->modalHeading('Déclaration de voie de recours')
                 ->modalWidth('2xl')
                 ->action(function ($record, array $data) {
-                    // Récupérer le TypeRecours
-                    $typeRecours = \App\Models\TypeRecours::find($data['type_recours_id']);
+                    // Le Select ne valide que la liste : on refuse un id forgé.
+                    $typeRecours = \App\Models\TypeRecours::query()
+                        ->whereKey($data['type_recours_id'])
+                        ->where('is_active', true)
+                        ->first();
 
-                    // Mettre à jour la décision
+                    if (! $typeRecours) {
+                        \Filament\Notifications\Notification::make()
+                            ->title('Type de recours invalide')
+                            ->danger()
+                            ->send();
+
+                        return;
+                    }
+
+                    // La colonne legacy de la décision n'admet que appel/opposition.
                     $record->update([
-                        'type_recours' => $typeRecours->code, // Pour compatibilité
+                        'type_recours' => match ($typeRecours->code) {
+                            'AP' => 'appel',
+                            'OP' => 'opposition',
+                            default => null,
+                        },
                     ]);
 
                     // Créer le recours
@@ -446,6 +564,36 @@ class ViewDecision extends ViewRecord
                     ])->columns(3)
                     ->collapsible(),
 
+                // ✅ CHRONOLOGIE DE L'EXPÉDITION
+                Infolists\Components\Section::make('Chronologie de la décision')
+                    ->description('Du prononcé à la levée de la grosse')
+                    ->schema([
+                        Infolists\Components\RepeatableEntry::make('chronologie')
+                            ->hiddenLabel()
+                            ->schema([
+                                Infolists\Components\TextEntry::make('etape')
+                                    ->label('Étape')
+                                    ->weight('bold'),
+
+                                Infolists\Components\TextEntry::make('date')
+                                    ->label('Date')
+                                    ->placeholder('—'),
+
+                                Infolists\Components\TextEntry::make('detail')
+                                    ->label('Détail'),
+
+                                Infolists\Components\IconEntry::make('fait')
+                                    ->label('Fait')
+                                    ->boolean()
+                                    ->trueIcon('heroicon-o-check-circle')
+                                    ->falseIcon('heroicon-o-clock')
+                                    ->trueColor('success')
+                                    ->falseColor('gray'),
+                            ])
+                            ->columns(4),
+                    ])
+                    ->collapsible(),
+
                 // ✅ NOUVELLE SECTION : SIGNIFICATION
                 Infolists\Components\Section::make('Signification')
                     ->schema([
@@ -486,18 +634,22 @@ class ViewDecision extends ViewRecord
                 // ✅ NOUVELLE SECTION : RECOURS
                 Infolists\Components\Section::make('Voie de recours')
                     ->schema([
-                        Infolists\Components\TextEntry::make('type_recours')
+                        Infolists\Components\TextEntry::make('code_recours_actuel')
                             ->label('Type de recours')
                             ->badge()
                             ->size('lg')
                             ->color(fn(?string $state): string => match ($state) {
-                                'appel' => 'danger',
-                                'opposition' => 'warning',
+                                'AP' => 'danger',
+                                'OP' => 'warning',
+                                'TOP' => 'gray',
+                                'RE' => 'secondary',
                                 default => 'gray',
                             })
                             ->formatStateUsing(fn(?string $state): string => match ($state) {
-                                'appel' => '⚖️ APPEL (Décision contradictoire)',
-                                'opposition' => '⚠️ OPPOSITION (Décision par défaut)',
+                                'AP' => '⚖️ APPEL (Décision contradictoire)',
+                                'OP' => '⚠️ OPPOSITION (Décision par défaut)',
+                                'TOP' => '👥 TIERCE OPPOSITION',
+                                'RE' => '🔄 RÉTRACTATION',
                                 default => 'Aucun recours',
                             })
                             ->columnSpanFull(),
@@ -544,7 +696,7 @@ class ViewDecision extends ViewRecord
                             ->badge()
                             ->visible(fn($record) => $record->lettre_opposition_fichier),
                     ])->columns(3)
-                    ->visible(fn($record) => $record->type_recours)
+                    ->visible(fn($record) => $record->aUnRecours())
                     ->collapsible(),
 
                 // ✅ COMPOSITION (inchangée)
@@ -618,11 +770,72 @@ class ViewDecision extends ViewRecord
                     ])
                     ->collapsible(),
 
-                // ✅ CERTIFICAT & GROSSE (si pas de recours)
-                Infolists\Components\Section::make('Certificat de non-appel & Grosse')
+                // ✅ LEVÉE DE LA GROSSE (si pas de recours)
+                Infolists\Components\Section::make('Levée de la grosse')
+                    ->description(fn($record) => $record->estDecisionParDefaut()
+                        ? 'Décision par défaut : signification, puis certificat de non-opposition (10 jours), remise au tribunal, grosse.'
+                        : 'Décision contradictoire : certificat de non-opposition (10 jours), remise au tribunal, grosse ; certificat de non-appel après 15 jours.')
                     ->schema([
+                        Infolists\Components\TextEntry::make('voie_levee')
+                            ->label('Voie de levée')
+                            ->state(fn($record) => $record->estDecisionParDefaut()
+                                ? 'Par défaut (signification obligatoire)'
+                                : 'Contradictoire')
+                            ->badge()
+                            ->color(fn($record) => $record->estDecisionParDefaut() ? 'warning' : 'success'),
+
+                        Infolists\Components\TextEntry::make('delai_signification_jours')
+                            ->label('Délai de signification')
+                            ->suffix(' jours')
+                            ->badge()
+                            ->color('info'),
+
+                        Infolists\Components\TextEntry::make('date_limite_signification')
+                            ->label('Date limite de signification')
+                            ->state(fn($record) => $record->dateLimiteSignification()?->format('d/m/Y'))
+                            ->badge()
+                            ->color('info')
+                            ->placeholder('—'),
+
+                        Infolists\Components\TextEntry::make('date_signification')
+                            ->label('Signification à l\'autre partie')
+                            ->date('d/m/Y')
+                            ->badge()
+                            ->color('warning')
+                            ->placeholder('Non signifiée'),
+
+                        Infolists\Components\TextEntry::make('echeance_opposition')
+                            ->label('Fin du délai d\'opposition')
+                            ->state(fn($record) => $record->dateLimiteNonOpposition()?->format('d/m/Y'))
+                            ->placeholder('—'),
+
+                        Infolists\Components\TextEntry::make('echeance_appel')
+                            ->label('Fin du délai d\'appel')
+                            ->state(fn($record) => $record->dateLimiteNonAppel()?->format('d/m/Y'))
+                            ->placeholder('—'),
+
                         Infolists\Components\Grid::make(2)
                             ->schema([
+                                Infolists\Components\Section::make('Certificat de non-opposition')
+                                    ->schema([
+                                        Infolists\Components\TextEntry::make('certificat_non_opposition_reference')
+                                            ->label('Référence')
+                                            ->badge()
+                                            ->placeholder('Non renseignée'),
+
+                                        Infolists\Components\TextEntry::make('certificat_non_opposition_date')
+                                            ->label('Date')
+                                            ->date('d/m/Y')
+                                            ->placeholder('Non renseignée'),
+
+                                        Infolists\Components\TextEntry::make('certificat_non_opposition_fichier')
+                                            ->label('📎 Fichier')
+                                            ->url(fn($state) => $state ? asset('storage/' . $state) : null, true)
+                                            ->openUrlInNewTab()
+                                            ->badge()
+                                            ->placeholder('Pas de fichier'),
+                                    ]),
+
                                 Infolists\Components\Section::make('Certificat de non-appel')
                                     ->schema([
                                         Infolists\Components\TextEntry::make('certificat_non_appel_reference')
@@ -641,6 +854,19 @@ class ViewDecision extends ViewRecord
                                             ->openUrlInNewTab()
                                             ->badge()
                                             ->placeholder('Pas de fichier'),
+                                    ]),
+                            ]),
+
+                        Infolists\Components\Grid::make(2)
+                            ->schema([
+                                Infolists\Components\Section::make('Remise au tribunal / section')
+                                    ->schema([
+                                        Infolists\Components\TextEntry::make('date_remise_tribunal')
+                                            ->label('Date de remise')
+                                            ->date('d/m/Y')
+                                            ->badge()
+                                            ->color('primary')
+                                            ->placeholder('Non renseignée'),
                                     ]),
 
                                 Infolists\Components\Section::make('Grosse')
@@ -664,9 +890,45 @@ class ViewDecision extends ViewRecord
                                     ]),
                             ]),
                     ])
-                    ->visible(fn($record) => !$record->type_recours && in_array($record->statut, ['enregistree', 'archivee']))
+                    ->visible(fn($record) => !$record->aUnRecours() && in_array($record->statut, ['enregistree', 'archivee']))
                     ->collapsible()
                     ->collapsed(),
+
+                // ✅ MISE EN ÉTAT DE LA GROSSE (documents de procédure)
+                Infolists\Components\Section::make('Mise en état de la grosse')
+                    ->schema([
+                        Infolists\Components\RepeatableEntry::make('documents_mise_en_etat')
+                            ->label('')
+                            ->schema([
+                                Infolists\Components\TextEntry::make('type')
+                                    ->label('Type de document')
+                                    ->badge()
+                                    ->color('primary'),
+
+                                Infolists\Components\TextEntry::make('date')
+                                    ->label('Date')
+                                    ->date('d/m/Y')
+                                    ->badge(),
+
+                                Infolists\Components\TextEntry::make('reference')
+                                    ->label('Référence')
+                                    ->badge()
+                                    ->placeholder('Sans référence'),
+
+                                Infolists\Components\TextEntry::make('fichier')
+                                    ->label('Fichier')
+                                    ->url(fn($state) => $state ? asset('storage/' . $state) : null, true)
+                                    ->openUrlInNewTab()
+                                    ->badge()
+                                    ->color('success')
+                                    ->icon('heroicon-o-document-arrow-down'),
+                            ])
+                            ->columns(4)
+                            ->columnSpanFull(),
+                    ])
+                    ->visible(fn($record) => !empty($record->documents_mise_en_etat))
+                    ->collapsible()
+                    ->collapsed(fn($record) => count($record->documents_mise_en_etat ?? []) > 3),
 
                 // ✅ FICHIERS (inchangée)
                 Infolists\Components\Section::make('Fichiers numériques')

@@ -8,12 +8,19 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 use Spatie\Activitylog\Traits\LogsActivity;
 use Spatie\Activitylog\LogOptions;
 
 class Decision extends Model
 {
     use HasFactory, SoftDeletes, LogsActivity;
+
+    public const DELAI_SIGNIFICATION_DEFAUT_JOURS = 10;
+
+    public const DELAI_NON_OPPOSITION_JOURS = 10;
+
+    public const DELAI_NON_APPEL_JOURS = 15;
 
     protected $fillable = [
         'dossier_id',
@@ -91,9 +98,14 @@ class Decision extends Model
         'certificat_non_appel_reference',
         'certificat_non_appel_date',
         'certificat_non_appel_fichier',
+        'certificat_non_opposition_reference',
+        'certificat_non_opposition_date',
+        'certificat_non_opposition_fichier',
+        'date_remise_tribunal',
         'grosse_reference',
         'grosse_date',
         'grosse_fichier',
+        'documents_mise_en_etat',
         //OPPOSITION
         'a_opposition',
         'lettre_opposition_reference',
@@ -119,7 +131,10 @@ class Decision extends Model
         'lettre_appel_date' => 'date',
         'date_archivage' => 'date',
         'certificat_non_appel_date' => 'date',
+        'certificat_non_opposition_date' => 'date',
+        'date_remise_tribunal' => 'date',
         'grosse_date' => 'date',
+        'documents_mise_en_etat' => 'array',
         'est_signifiee' => 'boolean',
         'lettre_opposition_date' => 'date',
         'montant_amende' => 'decimal:2',
@@ -289,6 +304,182 @@ class Decision extends Model
     public function peutEtreArchivee(): bool
     {
         return $this->statut === 'enregistree';
+    }
+
+    /**
+     * Une grosse est réputée levée dès qu'une de ses pièces est renseignée.
+     */
+    public function aUneGrosse(): bool
+    {
+        return filled($this->grosse_reference)
+            || filled($this->grosse_date)
+            || filled($this->grosse_fichier);
+    }
+
+    /**
+     * Recours le plus récent rattaché à la décision.
+     */
+    public function recoursActif(): ?Recours
+    {
+        if ($this->relationLoaded('recours')) {
+            return $this->recours->sortByDesc('id')->first();
+        }
+
+        return $this->recours()->with('typeRecours')->latest('id')->first();
+    }
+
+    /**
+     * La relation prime sur l'ancien champ texte (jamais renseigné par la
+     * création d'un recours via sa fiche).
+     */
+    public function aUnRecours(): bool
+    {
+        if (filled($this->type_recours)) {
+            return true;
+        }
+
+        return $this->relationLoaded('recours')
+            ? $this->recours->isNotEmpty()
+            : $this->recours()->exists();
+    }
+
+    /**
+     * Code du référentiel TypeRecours (AP, OP, TOP, RE), avec repli sur les
+     * clés de l'ancien champ texte.
+     */
+    public function getCodeRecoursActuelAttribute(): ?string
+    {
+        $code = $this->recoursActif()?->typeRecours?->code;
+
+        if (filled($code)) {
+            return $code;
+        }
+
+        return match ($this->type_recours) {
+            'appel', 'AP' => 'AP',
+            'opposition', 'OP' => 'OP',
+            'tierce_opposition', 'TOP' => 'TOP',
+            'retractation', 'RE' => 'RE',
+            default => filled($this->type_recours) ? $this->type_recours : null,
+        };
+    }
+
+    public function getLibelleRecoursActuelAttribute(): ?string
+    {
+        return match ($this->code_recours_actuel) {
+            'AP' => 'APPEL',
+            'OP' => 'OPPOSITION',
+            'TOP' => 'TIERCE OPPOSITION',
+            'RE' => 'RÉTRACTATION',
+            default => $this->code_recours_actuel,
+        };
+    }
+
+    /**
+     * Décision par défaut : la signification est obligatoire avant la levée
+     * de la grosse. Nature 2 = « Contradictoire et Par Défaut »,
+     * nature 4 = « DEFAUT ».
+     */
+    public function estDecisionParDefaut(): bool
+    {
+        return in_array((int) $this->nature_decision_id, [2, 4], true);
+    }
+
+    /**
+     * Délai de signification : la matière prime, sinon la section, sinon
+     * le délai légal de 10 jours.
+     */
+    public function getDelaiSignificationJoursAttribute(): int
+    {
+        $matiere = $this->relationLoaded('matiere') ? $this->matiere : $this->matiere()->first();
+
+        if ($matiere && filled($matiere->delai_signification_jours)) {
+            return (int) $matiere->delai_signification_jours;
+        }
+
+        $section = $this->relationLoaded('section') ? $this->section : $this->section()->first();
+
+        if ($section && filled($section->delai_signification_jours)) {
+            return (int) $section->delai_signification_jours;
+        }
+
+        return self::DELAI_SIGNIFICATION_DEFAUT_JOURS;
+    }
+
+    public function dateLimiteSignification(): ?Carbon
+    {
+        $depart = $this->date_enregistrement ?? $this->date_signature;
+
+        return $depart?->copy()->addDays($this->delai_signification_jours);
+    }
+
+    public function dateLimiteNonOpposition(): ?Carbon
+    {
+        return $this->date_signification?->copy()->addDays(self::DELAI_NON_OPPOSITION_JOURS);
+    }
+
+    public function dateLimiteNonAppel(): ?Carbon
+    {
+        return $this->date_signification?->copy()->addDays(self::DELAI_NON_APPEL_JOURS);
+    }
+
+    /**
+     * Chronologie d'expédition : du prononcé à la grosse.
+     */
+    public function getChronologieAttribute(): array
+    {
+        $date = fn($value): ?string => $value ? $value->format('d/m/Y') : null;
+
+        return [
+            [
+                'etape' => 'Prononcé',
+                'date' => $date($this->date_decision),
+                'detail' => 'Date de la décision rendue',
+                'fait' => filled($this->date_decision),
+            ],
+            [
+                'etape' => 'Saisie (minute)',
+                'date' => $date($this->date_saisie),
+                'detail' => 'Saisie de la minute au greffe',
+                'fait' => filled($this->date_saisie),
+            ],
+            [
+                'etape' => 'Signature (expédition)',
+                'date' => $date($this->date_signature),
+                'detail' => 'La décision signée devient l\'expédition',
+                'fait' => filled($this->date_signature),
+            ],
+            [
+                'etape' => 'Enregistrement / levée de l\'expédition',
+                'date' => $date($this->date_enregistrement),
+                'detail' => 'Copie enregistrée, timbrée et signée par le chef de greffe',
+                'fait' => filled($this->date_enregistrement),
+            ],
+            [
+                'etape' => 'Signification',
+                'date' => $date($this->date_signification),
+                'detail' => 'Délai : ' . $this->delai_signification_jours . ' jours',
+                'fait' => (bool) $this->est_signifiee,
+            ],
+            [
+                'etape' => 'Certificat de non-opposition',
+                'date' => $date($this->certificat_non_opposition_date),
+                'detail' => 'Délai : ' . self::DELAI_NON_OPPOSITION_JOURS . ' jours',
+                'fait' => filled($this->certificat_non_opposition_date),
+            ],
+            [
+                'etape' => 'Certificat de non-appel',
+                'date' => $date($this->certificat_non_appel_date),
+                'detail' => 'Délai : ' . self::DELAI_NON_APPEL_JOURS . ' jours après signification',
+                'fait' => filled($this->certificat_non_appel_date),
+            ],
+            [
+                'etape' => 'Grosse',
+                'date' => $date($this->grosse_date),
+                'detail' => 'Grosse levée et délivrée',
+                'fait' => $this->aUneGrosse(),
+            ],
+        ];
     }
 
     public function peutEtreTransmise(): bool

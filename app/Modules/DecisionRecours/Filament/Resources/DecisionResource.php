@@ -718,6 +718,54 @@ class DecisionResource extends Resource
                                     ->visible(fn(Get $get) => !$get('type_recours'))
                                     ->collapsible()
                                     ->collapsed(),
+
+                                // ✅ MISE EN ÉTAT DE LA GROSSE (documents de procédure)
+                                Forms\Components\Section::make('Mise en état de la grosse')
+                                    ->description('Pièces de la procédure de mise en état de la grosse')
+                                    ->schema([
+                                        Forms\Components\Repeater::make('documents_mise_en_etat')
+                                            ->label('Documents')
+                                            ->schema([
+                                                Forms\Components\Select::make('type')
+                                                    ->label('Type de document')
+                                                    ->required()
+                                                    ->options(fn() => \App\Models\TypeDocument::optionsPour(\App\Models\TypeDocument::CATEGORIE_GROSSE))
+                                                    ->searchable(),
+
+                                                Forms\Components\DatePicker::make('date')
+                                                    ->label('Date du document')
+                                                    ->native(false)
+                                                    ->displayFormat('d/m/Y')
+                                                    ->default(now()),
+
+                                                Forms\Components\TextInput::make('reference')
+                                                    ->label('Référence')
+                                                    ->maxLength(255)
+                                                    ->placeholder('Ex: PV/2024/001'),
+
+                                                Forms\Components\FileUpload::make('fichier')
+                                                    ->label('Fichier (PDF)')
+                                                    ->acceptedFileTypes(['application/pdf'])
+                                                    ->maxSize(10240)
+                                                    ->directory('decisions/mise-en-etat-grosse')
+                                                    ->required(),
+
+                                                Forms\Components\Textarea::make('notes')
+                                                    ->label('Notes / Observations')
+                                                    ->rows(2)
+                                                    ->columnSpanFull(),
+                                            ])
+                                            ->columns(2)
+                                            ->collapsible()
+                                            ->defaultItems(0)
+                                            ->addActionLabel('➕ Ajouter un document')
+                                            ->reorderable()
+                                            ->orderColumn('ordre')
+                                            ->columnSpanFull(),
+                                    ])
+                                    ->visible(fn(Get $get) => !$get('type_recours'))
+                                    ->collapsible()
+                                    ->collapsed(),
                             ])
                             ->visible(fn(Get $get) => in_array($get('statut'), ['signee', 'enregistree', 'archivee'])),
 
@@ -744,6 +792,7 @@ class DecisionResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn(Builder $query): Builder => $query->with(['recours.typeRecours']))
             ->columns([
                 Tables\Columns\TextColumn::make('dossier.numero_dossier')
                     ->label('N° Dossier')
@@ -822,18 +871,16 @@ class DecisionResource extends Resource
                     ->falseColor('gray')
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('type_recours')
+                Tables\Columns\TextColumn::make('recours_actif')
                     ->label('Recours')
                     ->badge()
-                    ->color(fn(?string $state): string => match ($state) {
-                        'appel' => 'danger',
-                        'opposition' => 'warning',
+                    ->state(fn(Decision $record): ?string => $record->libelle_recours_actuel)
+                    ->color(fn(Decision $record): string => match ($record->code_recours_actuel) {
+                        'AP' => 'danger',
+                        'OP' => 'warning',
+                        'TOP' => 'gray',
+                        'RE' => 'secondary',
                         default => 'gray',
-                    })
-                    ->formatStateUsing(fn(?string $state): string => match ($state) {
-                        'appel' => 'APPEL',
-                        'opposition' => 'OPPOSITION',
-                        default => 'Aucun',
                     })
                     ->placeholder('Aucun')
                     ->toggleable(),
@@ -857,12 +904,37 @@ class DecisionResource extends Resource
                         'archivee' => 'Archivée',
                     ]),
 
-                Tables\Filters\SelectFilter::make('type_recours')
+                Tables\Filters\SelectFilter::make('code_recours')
                     ->label('Type de recours')
                     ->options([
-                        'appel' => 'Appel',
-                        'opposition' => 'Opposition',
-                    ]),
+                        'AP' => 'Appel',
+                        'OP' => 'Opposition',
+                        'TOP' => 'Tierce opposition',
+                        'RE' => 'Rétractation',
+                    ])
+                    ->query(function (Builder $query, array $data): Builder {
+                        $code = $data['value'] ?? null;
+
+                        if (blank($code)) {
+                            return $query;
+                        }
+
+                        $ancienCode = match ($code) {
+                            'AP' => 'appel',
+                            'OP' => 'opposition',
+                            'TOP' => 'tierce_opposition',
+                            'RE' => 'retractation',
+                            default => null,
+                        };
+
+                        return $query->where(function (Builder $q) use ($code, $ancienCode) {
+                            $q->whereHas('recours.typeRecours', fn(Builder $r) => $r->where('code', $code));
+
+                            if ($ancienCode) {
+                                $q->orWhere('type_recours', $ancienCode);
+                            }
+                        });
+                    }),
 
                 Tables\Filters\TernaryFilter::make('est_signifiee')
                     ->label('Signification')

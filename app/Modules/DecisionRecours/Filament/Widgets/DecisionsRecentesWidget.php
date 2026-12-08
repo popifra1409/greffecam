@@ -20,6 +20,7 @@ class DecisionsRecentesWidget extends BaseWidget
             ->description('Les 10 dernières décisions')
             ->query(
                 Decision::query()
+                    ->visiblesPar(auth()->user())
                     ->with(['dossier.tribunal', 'natureDecision'])
                     ->latest()
                     ->limit(10)

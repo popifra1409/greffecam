@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Spatie\Activitylog\Traits\LogsActivity;
@@ -97,6 +98,25 @@ class Greffier extends Model
     {
         return $query->whereHas('sections', function ($q) use ($sectionId) {
             $q->where('sections.id', $sectionId);
+        });
+    }
+
+    /**
+     * Un greffier ne voit que ses collègues de section (et sa propre fiche).
+     */
+    public function scopeVisiblesPar(Builder $query, ?User $user = null): Builder
+    {
+        $user ??= auth()->user();
+
+        if (! $user || ! $user->estRestreintAuxSections()) {
+            return $query;
+        }
+
+        $sectionIds = $user->sectionsAutorisees();
+
+        return $query->where(function (Builder $q) use ($sectionIds, $user) {
+            $q->whereHas('sections', fn (Builder $sections) => $sections->whereIn('sections.id', $sectionIds))
+                ->when($user->greffier_id, fn (Builder $propre) => $propre->orWhere('greffiers.id', $user->greffier_id));
         });
     }
 }

@@ -67,6 +67,13 @@ class TypeDocumentResource extends Resource
                             ->required()
                             ->maxLength(255),
 
+                        Forms\Components\Select::make('categorie')
+                            ->label('Famille de documents')
+                            ->options(TypeDocument::categories())
+                            ->required()
+                            ->native(false)
+                            ->helperText('Détermine la liste proposée dans la mise en état de la grosse ou du recours.'),
+
                         Forms\Components\TextInput::make('icone')
                             ->label('Icône / Émoji')
                             ->maxLength(10)
@@ -107,6 +114,17 @@ class TypeDocumentResource extends Resource
                     ->sortable()
                     ->weight('bold'),
 
+                Tables\Columns\TextColumn::make('categorie')
+                    ->label('Famille')
+                    ->badge()
+                    ->formatStateUsing(fn(string $state): string => TypeDocument::categories()[$state] ?? $state)
+                    ->color(fn(string $state): string => match ($state) {
+                        TypeDocument::CATEGORIE_GROSSE => 'warning',
+                        TypeDocument::CATEGORIE_RECOURS => 'info',
+                        default => 'gray',
+                    })
+                    ->sortable(),
+
                 Tables\Columns\TextColumn::make('description')
                     ->label('Description')
                     ->limit(50)
@@ -124,6 +142,10 @@ class TypeDocumentResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
+                Tables\Filters\SelectFilter::make('categorie')
+                    ->label('Famille')
+                    ->options(TypeDocument::categories()),
+
                 Tables\Filters\TernaryFilter::make('is_active')
                     ->label('Statut')
                     ->placeholder('Tous')

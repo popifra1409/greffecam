@@ -69,7 +69,7 @@ class TypeDocumentSeeder extends Seeder
         foreach ($typeDocuments as $type) {
             TypeDocument::updateOrCreate(
                 ['code' => $type['code']],
-                $type
+                $type + ['categorie' => TypeDocument::CATEGORIE_RECOURS]
             );
         }
     }

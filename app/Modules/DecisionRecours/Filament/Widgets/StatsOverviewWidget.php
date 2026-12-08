@@ -14,30 +14,32 @@ class StatsOverviewWidget extends BaseWidget
 
     protected function getStats(): array
     {
-        // Statistiques dossiers
-        $totalDossiers = Dossier::count();
-        $dossiersActifs = Dossier::whereHas('decisions', function ($q) {
+        $user = auth()->user();
+
+        // Statistiques dossiers (cloisonnées pour un greffier)
+        $totalDossiers = Dossier::query()->visiblesPar($user)->count();
+        $dossiersActifs = Dossier::query()->visiblesPar($user)->whereHas('decisions', function ($q) {
             $q->whereNotIn('statut', ['archivee']);
         })->count();
-        $dossiersRecents = Dossier::where('created_at', '>=', now()->subDays(30))->count();
+        $dossiersRecents = Dossier::query()->visiblesPar($user)->where('created_at', '>=', now()->subDays(30))->count();
 
         // Statistiques décisions
-        $totalDecisions = Decision::count();
-        $decisionsEnCours = Decision::whereIn('statut', ['brouillon', 'validee', 'saisie'])->count();
-        $decisionsSignees = Decision::where('statut', 'signee')
+        $totalDecisions = Decision::query()->visiblesPar($user)->count();
+        $decisionsEnCours = Decision::query()->visiblesPar($user)->whereIn('statut', ['brouillon', 'validee', 'saisie'])->count();
+        $decisionsSignees = Decision::query()->visiblesPar($user)->where('statut', 'signee')
             ->where('created_at', '>=', now()->subDays(30))
             ->count();
-        $decisionsEnregistrees = Decision::where('statut', 'enregistree')
+        $decisionsEnregistrees = Decision::query()->visiblesPar($user)->where('statut', 'enregistree')
             ->where('created_at', '>=', now()->subDays(30))
             ->count();
 
         // Statistiques recours
-        $totalRecours = Recours::count();
-        $recoursEnAttente = Recours::whereNull('date_transmission_cour_appel')->count();
-        $recoursRecents = Recours::where('created_at', '>=', now()->subDays(30))->count();
+        $totalRecours = Recours::query()->visiblesPar($user)->count();
+        $recoursEnAttente = Recours::query()->visiblesPar($user)->whereNull('date_transmission_cour_appel')->count();
+        $recoursRecents = Recours::query()->visiblesPar($user)->where('created_at', '>=', now()->subDays(30))->count();
 
         // Taux de recours (pourcentage de décisions qui ont fait l'objet d'un recours)
-        $decisionsAvecRecours = Decision::has('recours')->count();
+        $decisionsAvecRecours = Decision::query()->visiblesPar($user)->has('recours')->count();
         $tauxRecours = $totalDecisions > 0
             ? round(($decisionsAvecRecours / $totalDecisions) * 100, 1)
             : 0;

@@ -51,6 +51,14 @@ class SectionResource extends Resource
         return 'manage_referentiels';
     }
 
+    /**
+     * Un greffier ne voit que ses sections.
+     */
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->visiblesPar(auth()->user());
+    }
+
     public static function form(Form $form): Form
     {
         return $form
@@ -80,6 +88,22 @@ class SectionResource extends Resource
                             ->default('non_repressive')
                             ->helperText('Répressive : Correctionnel, Simple Police. Non Répressive : Civil, Commercial, Social, etc.')
                             ->live(),
+
+                        Forms\Components\Select::make('chef_greffier_id')
+                            ->label('Chef de section')
+                            ->relationship('chef', 'nom', fn (Builder $query) => $query->where('is_active', true))
+                            ->getOptionLabelFromRecordUsing(fn (\App\Models\Greffier $record) => $record->nom_complet)
+                            ->searchable()
+                            ->preload()
+                            ->helperText('Greffier qui dirige la section. Vide : aucun chef désigné.'),
+
+                        Forms\Components\TextInput::make('delai_signification_jours')
+                            ->label('Délai de signification (jours)')
+                            ->numeric()
+                            ->minValue(0)
+                            ->maxValue(365)
+                            ->placeholder('10')
+                            ->helperText('Délai par défaut des matières de cette section. Vide : 10 jours.'),
 
                         Forms\Components\Placeholder::make('types_parties_info')
                             ->label('Types de parties')
@@ -126,6 +150,18 @@ class SectionResource extends Resource
                     ->searchable()
                     ->sortable()
                     ->weight('bold'),
+
+                Tables\Columns\TextColumn::make('delai_signification_jours')
+                    ->label('Délai signification')
+                    ->suffix(' j')
+                    ->placeholder('10')
+                    ->toggleable(isToggledHiddenByDefault: true),
+
+                Tables\Columns\TextColumn::make('chef_nom')
+                    ->label('Chef de section')
+                    ->state(fn (Section $record) => $record->chef?->nom_complet)
+                    ->placeholder('Non désigné')
+                    ->toggleable(),
 
                 Tables\Columns\TextColumn::make('type')
                     ->label('Type')
